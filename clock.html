@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>時計アプリ</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      background: #1a1a2e;
+      color: #e0e0e0;
+      font-family: 'Courier New', Courier, monospace;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      min-height: 100vh;
+    }
+
+    .container {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 20px;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    #tz {
+      background: #16213e;
+      color: #e0e0e0;
+      border: 1px solid #0f3460;
+      border-radius: 6px;
+      padding: 6px 12px;
+      font-size: 14px;
+      font-family: inherit;
+      cursor: pointer;
+      outline: none;
+    }
+
+    #tz:hover {
+      border-color: #e94560;
+    }
+
+    #digital-time {
+      font-size: 10vmin;
+      font-weight: bold;
+      letter-spacing: 0.05em;
+      color: #e0e0e0;
+      text-shadow: 0 0 20px rgba(233, 69, 96, 0.4);
+    }
+
+    #date-display {
+      font-size: 3vmin;
+      color: #a0a0c0;
+      letter-spacing: 0.1em;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <canvas id="clock"></canvas>
+    <select id="tz">
+      <option value="Asia/Tokyo">Tokyo (JST)</option>
+      <option value="UTC">UTC</option>
+      <option value="America/New_York">New York (ET)</option>
+      <option value="Europe/London">London (GMT/BST)</option>
+    </select>
+    <div id="digital-time">00:00:00</div>
+    <div id="date-display">Monday, January 1, 2000</div>
+  </div>
+
+  <script>
+    const canvas = document.getElementById('clock');
+    const ctx = canvas.getContext('2d');
+    const tzSelect = document.getElementById('tz');
+    const digitalEl = document.getElementById('digital-time');
+    const dateEl = document.getElementById('date-display');
+
+    // Responsive canvas size
+    function setSize() {
+      const size = Math.min(window.innerWidth, window.innerHeight) * 0.55;
+      canvas.width = size;
+      canvas.height = size;
+    }
+    setSize();
+    window.addEventListener('resize', setSize);
+
+    // Extract time parts for a given IANA timezone
+    function getTzParts(tz) {
+      const fmt = new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+        fractionalSecondDigits: 3,
+      });
+      const parts = Object.fromEntries(
+        fmt.formatToParts(new Date()).map(p => [p.type, p.value])
+      );
+      return {
+        h: parseInt(parts.hour, 10),
+        m: parseInt(parts.minute, 10),
+        s: parseInt(parts.second, 10),
+        ms: parseInt(parts.fractionalSecond, 10),
+      };
+    }
+
+    // Digital time string HH:MM:SS
+    function getDigitalStr({ h, m, s }) {
+      return [h, m, s].map(n => String(n).padStart(2, '0')).join(':');
+    }
+
+    // Date string for the selected timezone
+    function getDateStr(tz) {
+      return new Intl.DateTimeFormat('en-US', {
+        timeZone: tz,
+        weekday: 'long',
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+      }).format(new Date());
+    }
+
+    // Draw a clock hand
+    function drawHand(angle, length, width, color) {
+      const r = canvas.width / 2;
+      ctx.save();
+      ctx.translate(r, r);
+      ctx.rotate(angle);
+      ctx.beginPath();
+      ctx.moveTo(0, -length);
+      ctx.lineTo(0, length * 0.15);
+      ctx.strokeStyle = color;
+      ctx.lineWidth = width;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draw tick marks
+    function drawTicks(r) {
+      for (let i = 0; i < 60; i++) {
+        const angle = (i / 60) * Math.PI * 2 - Math.PI / 2;
+        const isHour = i % 5 === 0;
+        const len = isHour ? r * 0.1 : r * 0.05;
+        const width = isHour ? 3 : 1;
+        const color = isHour ? '#c0c0d8' : '#606080';
+
+        ctx.save();
+        ctx.translate(r, r);
+        ctx.rotate(angle);
+        ctx.beginPath();
+        ctx.moveTo(0, -(r * 0.88 - len));
+        ctx.lineTo(0, -(r * 0.88));
+        ctx.strokeStyle = color;
+        ctx.lineWidth = width;
+        ctx.lineCap = 'round';
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Draw hour numerals
+    function drawNumerals(r) {
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillStyle = '#c0c0d8';
+      ctx.font = `bold ${r * 0.12}px 'Courier New', monospace`;
+      for (let i = 1; i <= 12; i++) {
+        const angle = (i / 12) * Math.PI * 2 - Math.PI / 2;
+        const x = r + Math.cos(angle) * r * 0.72;
+        const y = r + Math.sin(angle) * r * 0.72;
+        ctx.fillText(String(i), x, y);
+      }
+    }
+
+    function drawAnalog({ h, m, s, ms }) {
+      const r = canvas.width / 2;
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // Clock face
+      const grad = ctx.createRadialGradient(r, r, r * 0.1, r, r, r);
+      grad.addColorStop(0, '#1e1e3a');
+      grad.addColorStop(1, '#12122a');
+      ctx.beginPath();
+      ctx.arc(r, r, r * 0.95, 0, Math.PI * 2);
+      ctx.fillStyle = grad;
+      ctx.fill();
+
+      // Outer ring
+      ctx.beginPath();
+      ctx.arc(r, r, r * 0.95, 0, Math.PI * 2);
+      ctx.strokeStyle = '#0f3460';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      drawTicks(r);
+      drawNumerals(r);
+
+      // Smooth angles (millisecond precision)
+      const secFrac = s + ms / 1000;
+      const minFrac = m + secFrac / 60;
+      const hourFrac = (h % 12) + minFrac / 60;
+
+      const secAngle  = (secFrac  / 60)  * Math.PI * 2 - Math.PI / 2;
+      const minAngle  = (minFrac  / 60)  * Math.PI * 2 - Math.PI / 2;
+      const hourAngle = (hourFrac / 12)  * Math.PI * 2 - Math.PI / 2;
+
+      drawHand(hourAngle, r * 0.48, 7,  '#dde0f0');
+      drawHand(minAngle,  r * 0.68, 5,  '#dde0f0');
+      drawHand(secAngle,  r * 0.80, 2,  '#e94560');
+
+      // Center cap
+      ctx.beginPath();
+      ctx.arc(r, r, 7, 0, Math.PI * 2);
+      ctx.fillStyle = '#e94560';
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.arc(r, r, 3, 0, Math.PI * 2);
+      ctx.fillStyle = '#ffffff';
+      ctx.fill();
+    }
+
+    function tick() {
+      const tz = tzSelect.value;
+      const parts = getTzParts(tz);
+      drawAnalog(parts);
+      digitalEl.textContent = getDigitalStr(parts);
+      dateEl.textContent = getDateStr(tz);
+      requestAnimationFrame(tick);
+    }
+
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>
